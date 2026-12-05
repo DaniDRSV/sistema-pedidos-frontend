@@ -8,10 +8,13 @@ import {
   statusLabels,
   statusStyles,
 } from "../../utils/orderStatus";
+import useOrderEvents from "../../hooks/useOrderEvents";
+import LiveBadge from "../LiveBadge";
 
 const TRACKING_STEPS = [
   { key: "received", label: "Recibido" },
   { key: "preparing", label: "En preparación" },
+  { key: "ready", label: "Listo para despacho" },
   { key: "on_the_way", label: "En camino" },
   { key: "delivered", label: "Entregado" },
 ];
@@ -23,10 +26,12 @@ const getStepIndex = (status) => {
       return 0;
     case OrderStatus.PREPARING:
       return 1;
-    case OrderStatus.ON_THE_WAY:
+    case OrderStatus.READY:
       return 2;
-    case OrderStatus.DELIVERED:
+    case OrderStatus.ON_THE_WAY:
       return 3;
+    case OrderStatus.DELIVERED:
+      return 4;
     default:
       return -1;
   }
@@ -44,7 +49,7 @@ function OrderProgress({ status }) {
   const currentStep = getStepIndex(status);
 
   return (
-    <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-4 sm:gap-0">
+    <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-0">
       {TRACKING_STEPS.map((step, index) => {
         const isDone = currentStep > index;
         const isCurrent = currentStep === index;
@@ -141,12 +146,14 @@ export default function MyOrders({ onClose }) {
 
   useEffect(() => {
     const firstLoad = window.setTimeout(loadOrders, 0);
-    const interval = window.setInterval(loadOrders, 10000);
+    const interval = window.setInterval(loadOrders, 30000);
     return () => {
       window.clearTimeout(firstLoad);
       window.clearInterval(interval);
     };
   }, [loadOrders]);
+
+  const connected = useOrderEvents({ onCreated: loadOrders, onUpdated: loadOrders });
 
   const activeOrder = orders.find((order) => !isFinalStatus(order.status));
   const latestCancelledOrder =
@@ -164,10 +171,11 @@ export default function MyOrders({ onClose }) {
           <div>
             <h2 className="text-xl font-black">Mis pedidos</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Seguimiento en curso e historial (actualización cada 10 s)
+              Seguimiento en tiempo real e historial
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <LiveBadge connected={connected} />
             <button
               type="button"
               onClick={loadOrders}
@@ -243,9 +251,9 @@ export default function MyOrders({ onClose }) {
                       .map((item) => `${item.quantity}× ${item.productName}`)
                       .join(", ")}
                   </span>
-                  {activeOrder.deliveryName && (
+                  {activeOrder.delivery && (
                     <span className="text-emerald-300">
-                      Repartidor: {activeOrder.deliveryName}
+                      Repartidor: {activeOrder.delivery.fullName}
                     </span>
                   )}
                 </div>
