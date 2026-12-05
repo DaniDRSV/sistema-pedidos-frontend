@@ -4,12 +4,14 @@ import AdminProducts from './admin/AdminProducts';
 import AdminCouriers from "./admin/AdminCouriers";
 import AdminClients from "./admin/AdminClients";
 import AdminUsers from "./admin/AdminUsers";
+import AdminSales from "./admin/AdminSales";
 import PreparationDashboard from "./preparation/PreparationDashboard";
 
 const routes = {
   dashboard: "#/dashboard",
   deliveries: "#/admin/entregas",
   adminProducts: "#/admin/productos",
+  sales: "#/admin/ventas",
   clients: "#/admin/clientes",
   couriers: "#/admin/repartidores",
   users: "#/admin/usuarios",
@@ -57,7 +59,7 @@ export default function DashboardTemplate({ currentRoute, onNavigate }) {
     { label: "Dashboard", icon: "dashboard", route: routes.dashboard },
     { label: "Entregas", icon: "delivery", route: routes.deliveries },
     { label: "Productos", icon: "products", route: routes.adminProducts },
-    { label: "Ventas", icon: "sales" },
+    { label: "Ventas", icon: "sales", route: routes.sales },
     { label: "Clientes", icon: "clients", route: routes.clients },
     { label: "Repartidores", icon: "delivery", route: routes.couriers },
     { label: "Usuarios", icon: "users", route: routes.users },
@@ -81,8 +83,9 @@ export default function DashboardTemplate({ currentRoute, onNavigate }) {
     },
     {
       title: "Ventas",
-      description: "Revisa las ventas realizadas y el rendimiento del negocio.",
+      description: "Ventas diarias, productos más vendidos y métricas clave.",
       icon: "sales",
+      route: routes.sales,
       accent: "text-sky-300 bg-sky-400/10 border-sky-400/15",
     },
     {
@@ -228,6 +231,8 @@ export default function DashboardTemplate({ currentRoute, onNavigate }) {
             <AdminCouriers onNavigate={onNavigate} />
           ) : currentRoute === routes.users ? (
             <AdminUsers />
+          ) : currentRoute === routes.sales ? (
+            <AdminSales />
           ) : (
             <>
               {/* CONTENIDO POR DEFECTO (RESUMEN GENERAL) */}

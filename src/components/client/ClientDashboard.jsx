@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { AuthContext } from "../../context/AuthContext";
 import api from "../../services/api";
 import useCart from "../../hooks/useCart";
@@ -36,17 +36,24 @@ export default function ClientDashboard({ onBack }) {
     cargarCatalogo();
   }, [recargar]);
 
+  const busquedaDiferida = useDeferredValue(busqueda);
   const categorias = ["Todos", ...categoriasApi.map((c) => c.name)];
-  const nombreCategoria = (id) => categoriasApi.find((c) => c.id === id)?.name || "";
+  const nombresCategoria = useMemo(
+    () => new Map(categoriasApi.map((c) => [c.id, c.name])),
+    [categoriasApi]
+  );
+  const nombreCategoria = (id) => nombresCategoria.get(id) || "";
 
-  const productosFiltrados = productos.filter((p) => {
-    const coincideCategoria =
-      categoriaActiva === "Todos" || nombreCategoria(p.categoryId) === categoriaActiva;
-    const coincideBusqueda = p.name
-      .toLowerCase()
-      .includes(busqueda.toLowerCase());
-    return coincideCategoria && coincideBusqueda;
-  });
+  const productosFiltrados = useMemo(() => {
+    const texto = busquedaDiferida.trim().toLowerCase();
+    return productos.filter((p) => {
+      const coincideCategoria =
+        categoriaActiva === "Todos" || nombresCategoria.get(p.categoryId) === categoriaActiva;
+      const coincideBusqueda =
+        !texto || `${p.name} ${p.description || ""}`.toLowerCase().includes(texto);
+      return coincideCategoria && coincideBusqueda;
+    });
+  }, [productos, categoriaActiva, busquedaDiferida, nombresCategoria]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
@@ -187,7 +194,13 @@ export default function ClientDashboard({ onBack }) {
             <p className="rounded-2xl border border-red-500/20 bg-red-500/10 p-8 text-center text-red-400">
               {error}
             </p>
-          ) : !cargando && productosFiltrados.length === 0 ? (
+          ) : cargando ? (
+            <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
+              {Array.from({ length: 8 }, (_, index) => (
+                <div key={index} className="h-56 animate-pulse rounded-2xl border border-slate-800 bg-slate-900" />
+              ))}
+            </div>
+          ) : productosFiltrados.length === 0 ? (
             <p className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center text-slate-400">
               No encontramos productos con ese criterio.
             </p>
@@ -199,7 +212,7 @@ export default function ClientDashboard({ onBack }) {
                   className="group rounded-2xl border border-slate-800 bg-slate-900 p-4 transition-all duration-300 hover:border-emerald-500/40 hover:shadow-lg hover:shadow-emerald-500/5"
                 >
                   {p.imageUrl ? (
-                    <img src={p.imageUrl} alt={p.name} className="mb-3 h-32 w-full rounded-xl bg-slate-950 object-cover" />
+                    <img src={p.imageUrl} alt={p.name} loading="lazy" decoding="async" width="320" height="128" className="mb-3 h-32 w-full rounded-xl bg-slate-950 object-cover" />
                   ) : (
                     <div className="mb-3 flex h-32 items-center justify-center rounded-xl bg-slate-950 text-xs text-slate-600">
                       Imagen
@@ -235,6 +248,10 @@ export default function ClientDashboard({ onBack }) {
           cart={cart}
           onClose={() => setCarritoAbierto(false)}
           onOrderCreated={() => setRecargar((n) => n + 1)}
+          onTrackOrder={() => {
+            setCarritoAbierto(false);
+            setPedidosAbierto(true);
+          }}
         />
       )}
 
