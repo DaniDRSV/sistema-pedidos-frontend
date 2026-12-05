@@ -3,6 +3,7 @@ import { AuthContext } from "../../context/AuthContext";
 import api from "../../services/api";
 import useCart from "../../hooks/useCart";
 import Cart from "./Cart";
+import MyOrders from "./MyOrders";
 
 export default function ClientDashboard({ onBack }) {
   const { user, logout } = useContext(AuthContext);
@@ -14,6 +15,7 @@ export default function ClientDashboard({ onBack }) {
   const [error, setError] = useState("");
   const [recargar, setRecargar] = useState(0);
   const [carritoAbierto, setCarritoAbierto] = useState(false);
+  const [pedidosAbierto, setPedidosAbierto] = useState(false);
   const cart = useCart(user?.id);
 
   useEffect(() => {
@@ -81,6 +83,14 @@ export default function ClientDashboard({ onBack }) {
             <span className="hidden text-sm text-slate-400 sm:block">
               Hola, {user?.fullName?.split(" ")[0]}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setPedidosAbierto(true)}
+              className="rounded-lg border border-slate-700 bg-slate-800/70 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-500/50 hover:bg-slate-800 hover:text-emerald-400"
+            >
+              Mis pedidos
+            </button>
 
             {/* Ícon car*/}
             <button
@@ -227,6 +237,8 @@ export default function ClientDashboard({ onBack }) {
           onOrderCreated={() => setRecargar((n) => n + 1)}
         />
       )}
+
+      {pedidosAbierto && <MyOrders onClose={() => setPedidosAbierto(false)} />}
     </div>
   );
 }
