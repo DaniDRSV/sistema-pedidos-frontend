@@ -3,19 +3,20 @@ import api, { getErrorMessage } from "../../services/api";
 import {
   OrderStatus,
   PaymentMethod,
-  isCashOnDelivery,
   isFinalStatus,
   money,
   statusLabels,
   statusStyles,
 } from "../../utils/orderStatus";
 import AdminPageHeader from "../admin/AdminPageHeader";
+import LiveBadge from "../LiveBadge";
+import useOrderEvents from "../../hooks/useOrderEvents";
+import { playAlert } from "../../utils/notify";
 
 const filterOptions = ["ALL", ...Object.values(OrderStatus)];
 
 const canAssignCourier = (order) =>
-  !order.deliveryId &&
-  [OrderStatus.CREATED, OrderStatus.PAID, OrderStatus.PREPARING].includes(order.status);
+  !order.deliveryId && [OrderStatus.PREPARING, OrderStatus.READY].includes(order.status);
 
 function StatusBadge({ status }) {
   return (
@@ -45,6 +46,7 @@ export default function PreparationDashboard() {
   const [selectedId, setSelectedId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
+  const [alerts, setAlerts] = useState([]);
 
   const loadData = useCallback(async () => {
     try {
@@ -65,12 +67,24 @@ export default function PreparationDashboard() {
 
   useEffect(() => {
     const firstLoad = window.setTimeout(loadData, 0);
-    const interval = window.setInterval(loadData, 15000);
+    const interval = window.setInterval(loadData, 60000);
     return () => {
       window.clearTimeout(firstLoad);
       window.clearInterval(interval);
     };
   }, [loadData]);
+
+  const dismissAlert = (id) => setAlerts((current) => current.filter((alert) => alert.id !== id));
+
+  const connected = useOrderEvents({
+    onCreated: (order) => {
+      playAlert();
+      setAlerts((current) => [{ id: order.id, orderNumber: order.orderNumber, clientName: order.clientName, total: order.total }, ...current].slice(0, 3));
+      window.setTimeout(() => dismissAlert(order.id), 8000);
+      loadData();
+    },
+    onUpdated: () => loadData(),
+  });
 
   const runAction = async (order, request) => {
     setBusyId(order.id);
@@ -126,16 +140,35 @@ export default function PreparationDashboard() {
     <div>
       <AdminPageHeader
         title="Centro de entregas"
-        description={`Asigna repartidores y gestiona el estado de los pedidos${lastUpdated ? ` · ${lastUpdated.toLocaleTimeString()}` : ""}`}
+        description={`Monitor de órdenes: recibe pedidos al instante y gestiona su ciclo de vida${lastUpdated ? ` · ${lastUpdated.toLocaleTimeString()}` : ""}`}
       >
+        <LiveBadge connected={connected} />
         <button type="button" onClick={loadData} className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-bold text-slate-300 transition hover:bg-slate-800">
           ↻ Actualizar
         </button>
       </AdminPageHeader>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {alerts.length > 0 && (
+        <div className="fixed right-4 top-4 z-[60] flex w-80 flex-col gap-2">
+          {alerts.map((alert) => (
+            <button
+              key={alert.id}
+              type="button"
+              onClick={() => dismissAlert(alert.id)}
+              className="rounded-2xl border border-emerald-400/40 bg-slate-900 p-4 text-left shadow-2xl shadow-emerald-500/10"
+            >
+              <p className="text-xs font-bold uppercase tracking-wide text-emerald-300">🔔 Nuevo pedido</p>
+              <p className="mt-1 font-mono text-sm font-black text-white">{alert.orderNumber}</p>
+              <p className="text-sm text-slate-300">{alert.clientName} · {money(alert.total)}</p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Metric label="Pendientes" value={(counters[OrderStatus.CREATED] || 0) + (counters[OrderStatus.PAID] || 0)} color="text-sky-300" />
         <Metric label="En preparación" value={counters[OrderStatus.PREPARING] || 0} color="text-amber-300" />
+        <Metric label="Listos para despacho" value={counters[OrderStatus.READY] || 0} color="text-teal-300" />
         <Metric label="En camino" value={counters[OrderStatus.ON_THE_WAY] || 0} color="text-blue-300" />
         <Metric label="Repartidores disponibles" value={availableCouriers.length} color="text-emerald-300" />
       </section>
@@ -213,22 +246,34 @@ function Metric({ label, value, color }) {
 
 function StatusActions({ order, busy, onChangeStatus }) {
   const allowed = order.allowedTransitions || [];
-  const canConfirmPayment = allowed.includes(OrderStatus.PAID) && !isCashOnDelivery(order);
   const canPrepare = allowed.includes(OrderStatus.PREPARING);
+  const canMarkReady = allowed.includes(OrderStatus.READY);
 
   return (
     <>
-      {canConfirmPayment && (
-        <button type="button" disabled={busy} onClick={() => onChangeStatus(OrderStatus.PAID)} className="rounded-lg bg-violet-500 px-3 py-2 text-xs font-bold text-white hover:bg-violet-400 disabled:opacity-50">
-          Confirmar pago
-        </button>
-      )}
       {canPrepare && (
         <button type="button" disabled={busy} onClick={() => onChangeStatus(OrderStatus.PREPARING)} className="rounded-lg bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50">
-          Enviar a preparación
+          Pasar a preparación
+        </button>
+      )}
+      {canMarkReady && (
+        <button type="button" disabled={busy} onClick={() => onChangeStatus(OrderStatus.READY)} className="rounded-lg bg-teal-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-teal-300 disabled:opacity-50">
+          Listo para despacho
         </button>
       )}
     </>
+  );
+}
+
+function CourierLine({ order }) {
+  if (!order.delivery) return null;
+  return (
+    <p className="mt-2 text-xs font-semibold text-cyan-200">
+      🛵 {order.delivery.fullName}
+      <span className={`ml-2 rounded-md px-1.5 py-0.5 text-[10px] ${order.acceptedAt ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-800 text-slate-400"}`}>
+        {order.acceptedAt ? "aceptado" : "esperando aceptación"}
+      </span>
+    </p>
   );
 }
 
@@ -247,7 +292,7 @@ function OrderCard({ order, busy, onOpen, onChangeStatus, onCancel }) {
         <span className="font-bold text-emerald-300">{money(order.total)}</span>
       </div>
       <p className="mt-3 truncate text-sm text-slate-400">📍 {order.addressSnapshot}</p>
-      {order.delivery && <p className="mt-2 text-xs font-semibold text-cyan-200">🚴 {order.delivery.fullName}</p>}
+      <CourierLine order={order} />
       <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-800 pt-4">
         <StatusActions order={order} busy={busy} onChangeStatus={onChangeStatus} />
         {canAssignCourier(order) && (
@@ -270,7 +315,7 @@ function OrderCard({ order, busy, onOpen, onChangeStatus, onCancel }) {
 
 function OrderModal({ order, couriers, busy, error, onClose, onChangeStatus, onAssign, onUnassign, onCancel }) {
   const [courierId, setCourierId] = useState("");
-  const canUnassign = order.deliveryId && order.status === OrderStatus.PREPARING;
+  const canUnassign = order.deliveryId && [OrderStatus.PREPARING, OrderStatus.READY].includes(order.status);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
@@ -291,7 +336,9 @@ function OrderModal({ order, couriers, busy, error, onClose, onChangeStatus, onA
         <div className="mt-5 grid gap-3 rounded-2xl bg-slate-950/60 p-4 text-sm sm:grid-cols-2">
           <Info label="Dirección" value={`📍 ${order.addressSnapshot}`} />
           <Info label="Contacto" value={order.phoneSnapshot || "Sin teléfono"} />
-          {order.delivery && <Info label="Repartidor" value={`🚴 ${order.delivery.fullName}`} />}
+          {order.delivery && (
+            <Info label="Repartidor" value={`🛵 ${order.delivery.fullName} · ${order.acceptedAt ? "aceptó el pedido" : "esperando aceptación"}`} />
+          )}
           <Info label="Total" value={money(order.total)} />
         </div>
 
@@ -316,7 +363,7 @@ function OrderModal({ order, couriers, busy, error, onClose, onChangeStatus, onA
         {canAssignCourier(order) && (
           <div className="mt-6 rounded-2xl border border-cyan-400/20 bg-cyan-400/5 p-4">
             <p className="font-bold text-cyan-100">Asignar repartidor</p>
-            <p className="mt-1 text-xs text-slate-400">El pedido pasa a preparación y aparece en el panel del repartidor.</p>
+            <p className="mt-1 text-xs text-slate-400">El repartidor recibe el pedido al instante y debe aceptarlo antes de salir.</p>
             <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <select value={courierId} onChange={(event) => setCourierId(event.target.value)} className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm">
                 <option value="">Selecciona un repartidor</option>
