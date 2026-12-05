@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AuthContext } from './AuthContext';
+import { disconnectSocket } from '../services/socket';
 
 export const AuthProvider = ({ children }) => {
   // Inicialización directa (sin useEffect ni cascading renders)
@@ -20,6 +21,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    disconnectSocket();
     setUser(null);
     setToken(null);
     localStorage.removeItem('user');
