@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import api, { getErrorDetails, getErrorMessage } from "../../services/api";
 import { calculateCart, money } from "../../utils/cartTotals";
 import { PaymentMethod } from "../../utils/orderStatus";
+import { AuthContext } from "../../context/AuthContext";
 
 export default function Cart({ cart, onClose, onOrderCreated }) {
+  const { user } = useContext(AuthContext);
+
   const [address, setAddress] = useState("");
+  const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -21,8 +25,18 @@ export default function Cart({ cart, onClose, onOrderCreated }) {
       return;
     }
 
-    if (address.trim().length < 5) {
-      setError("Ingresa la dirección de entrega.");
+    const junk = /\b(test|asdf|foo|prueba|xxx|qwerty)\b/i;
+
+    if (address.trim().length < 15) {
+      setError("Escribe la dirección completa: colonia, calle y número de casa.");
+      return;
+    }
+    if (reference.trim().length < 5) {
+      setError("Agrega un punto de referencia para el repartidor.");
+      return;
+    }
+    if (junk.test(address) || junk.test(reference) || junk.test(notes)) {
+      setError("Usa datos reales de entrega, no textos de prueba.");
       return;
     }
 
@@ -31,7 +45,7 @@ export default function Cart({ cart, onClose, onOrderCreated }) {
     try {
       const response = await api.post("/orders", {
         items: cart.items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
-        address: address.trim(),
+        address: `${address.trim()} — Referencia: ${reference.trim()}`,
         notes: notes.trim() || undefined,
         paymentMethod,
       });
@@ -151,12 +165,33 @@ export default function Cart({ cart, onClose, onOrderCreated }) {
             </div>
 
             <div className="mt-6 grid gap-3">
-              <input
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="Dirección de entrega"
-                className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm outline-none focus:border-emerald-500"
-              />
+              <div className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm">
+                <p>
+                  Entregar a: <span className="font-bold">{user?.fullName}</span>
+                </p>
+                <p>
+                  Teléfono: <span className="font-bold">{user?.phone}</span>
+                </p>
+                <p className="mt-1 text-xs text-slate-400">El repartidor te llamará a este número al llegar</p>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">Dirección exacta</label>
+                <input
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Colonia, calle o pasaje y número de casa"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-300">Punto de referencia</label>
+                <input
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="Ej.: frente a la iglesia, portón negro"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
               <input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
