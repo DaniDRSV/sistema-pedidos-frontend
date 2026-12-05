@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api"
+export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+
+export const newCorrelationId = () =>
+  globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 const api = axios.create({
   baseURL: API_URL,
@@ -14,6 +17,7 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  config.headers["x-correlation-id"] = newCorrelationId();
   return config;
 });
 
