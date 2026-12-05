@@ -2,9 +2,13 @@ import { useCallback, useContext, useEffect, useState } from "react";
 import { AuthContext } from "../context/AuthContext";
 import api, { getErrorMessage } from "../services/api";
 import { OrderStatus, isCashOnDelivery, isFinalStatus, money, statusLabels } from "../utils/orderStatus";
+import useOrderEvents from "../hooks/useOrderEvents";
+import { playAlert } from "../utils/notify";
+import LiveBadge from "./LiveBadge";
 
 const statusStyles = {
   [OrderStatus.PREPARING]: "bg-amber-100 text-amber-700 border-amber-200",
+  [OrderStatus.READY]: "bg-teal-100 text-teal-700 border-teal-200",
   [OrderStatus.ON_THE_WAY]: "bg-blue-100 text-blue-700 border-blue-200",
   [OrderStatus.DELIVERED]: "bg-emerald-100 text-emerald-700 border-emerald-200",
   [OrderStatus.CANCELLED]: "bg-rose-100 text-rose-700 border-rose-200",
@@ -18,6 +22,7 @@ export default function DeliveryDashboard({ onBack, courierId }) {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const loadOrders = useCallback(async () => {
     try {
@@ -42,12 +47,26 @@ export default function DeliveryDashboard({ onBack, courierId }) {
 
   useEffect(() => {
     const firstLoad = window.setTimeout(loadOrders, 0);
-    const interval = window.setInterval(loadOrders, 15000);
+    const interval = window.setInterval(loadOrders, 60000);
     return () => {
       window.clearTimeout(firstLoad);
       window.clearInterval(interval);
     };
   }, [loadOrders]);
+
+  const connected = useOrderEvents({
+    onUpdated: (order) => {
+      if (isPreview) return;
+      const isNewAssignment = Number(order.deliveryId) === Number(user?.id) && !order.acceptedAt && !isFinalStatus(order.status);
+      if (isNewAssignment) {
+        playAlert();
+        setNotice(`Nuevo pedido asignado: ${order.orderNumber}`);
+      } else if (Number(order.deliveryId) === Number(user?.id) && order.status === OrderStatus.READY) {
+        setNotice(`${order.orderNumber} está listo para despacho`);
+      }
+      loadOrders();
+    },
+  });
 
   const runAction = async (order, request) => {
     setBusyId(order.id);
@@ -62,6 +81,7 @@ export default function DeliveryDashboard({ onBack, courierId }) {
     }
   };
 
+  const acceptDelivery = (order) => runAction(order, () => api.patch(`/deliveries/orders/${order.id}/accept`));
   const startDelivery = (order) => runAction(order, () => api.patch(`/deliveries/orders/${order.id}/start`));
   const completeDelivery = (order) => runAction(order, () => api.patch(`/deliveries/orders/${order.id}/complete`));
   const rejectDelivery = (order) => {
@@ -97,6 +117,7 @@ export default function DeliveryDashboard({ onBack, courierId }) {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {!isPreview && <LiveBadge connected={connected} light />}
             <button type="button" onClick={loadOrders} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
               ↻ Actualizar
             </button>
@@ -120,6 +141,11 @@ export default function DeliveryDashboard({ onBack, courierId }) {
           <Stat label="Entregas completadas" value={delivered} color="text-emerald-600" />
         </section>
 
+        {notice && (
+          <button type="button" onClick={() => setNotice("")} className="mt-6 w-full rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-left text-sm font-bold text-emerald-800">
+            🔔 {notice}
+          </button>
+        )}
         {error && <p className="mt-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</p>}
 
         <section className="mt-7 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
@@ -146,6 +172,7 @@ export default function DeliveryDashboard({ onBack, courierId }) {
                   order={order}
                   busy={busyId === order.id}
                   readOnly={isPreview}
+                  onAccept={() => acceptDelivery(order)}
                   onStart={() => startDelivery(order)}
                   onComplete={() => completeDelivery(order)}
                   onReject={() => rejectDelivery(order)}
@@ -168,7 +195,11 @@ function Stat({ label, value, color }) {
   );
 }
 
-function DeliveryCard({ order, busy, readOnly, onStart, onComplete, onReject }) {
+function DeliveryCard({ order, busy, readOnly, onAccept, onStart, onComplete, onReject }) {
+  const pendingAcceptance = !order.acceptedAt && [OrderStatus.PREPARING, OrderStatus.READY].includes(order.status);
+  const waitingKitchen = order.acceptedAt && order.status === OrderStatus.PREPARING;
+  const canStart = order.acceptedAt && order.status === OrderStatus.READY;
+
   const isCash = isCashOnDelivery(order);
   const pendingPayment = isCash && order.paymentStatus !== "PAID";
 
@@ -197,15 +228,23 @@ function DeliveryCard({ order, busy, readOnly, onStart, onComplete, onReject }) 
         </div>
 
         <div className="flex shrink-0 flex-wrap content-start gap-2">
-          {!readOnly && order.status === OrderStatus.PREPARING && (
+          {!readOnly && pendingAcceptance && (
             <>
-              <button type="button" disabled={busy} onClick={onStart} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500 disabled:opacity-50">
-                Iniciar ruta
+              <button type="button" disabled={busy} onClick={onAccept} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">
+                Aceptar pedido
               </button>
               <button type="button" disabled={busy} onClick={onReject} className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">
                 Rechazar
               </button>
             </>
+          )}
+          {!readOnly && waitingKitchen && (
+            <span className="rounded-xl bg-amber-50 px-4 py-2 text-sm font-bold text-amber-700">Esperando que esté listo</span>
+          )}
+          {!readOnly && canStart && (
+            <button type="button" disabled={busy} onClick={onStart} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500 disabled:opacity-50">
+              Iniciar ruta
+            </button>
           )}
           {!readOnly && order.status === OrderStatus.ON_THE_WAY && (
             <button type="button" disabled={busy} onClick={onComplete} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50">
